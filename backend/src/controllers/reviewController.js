@@ -7,11 +7,11 @@ const addReview = async (req, res) => {
   try {
     const { trainerId, classId, rating, comment } = req.body;
 
-    // Check if user has taken a class with the trainer
+    // Check if user has booked a class with the trainer (reserved or completed)
     const hasBooked = await Booking.findOne({
       user: req.user._id,
       trainer: trainerId,
-      status: { $in: ['completed', 'reserved'] } // Assuming 'reserved' can leave review or better if only 'completed'
+      status: { $in: ['completed', 'reserved'] }
     });
 
     if (!hasBooked) {

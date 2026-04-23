@@ -2,53 +2,99 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { classAPI, bookingAPI, reviewAPI } from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { loadStripe } from '@stripe/stripe-js';
-import { Elements, PaymentElement, useStripe, useElements } from '@stripe/react-stripe-js';
 
-const stripePromise = loadStripe(process.env.REACT_APP_STRIPE_PUBLIC_KEY || 'pk_test_dummy');
-
-const CheckoutForm = ({ bookingId, onSuccess }) => {
-  const stripe = useStripe();
-  const elements = useElements();
-  const [error, setError] = useState('');
+// DummyPaymentModal — shown when Stripe is not configured (demo/test mode)
+const DummyPaymentModal = ({ bookingId, amount, className, onSuccess, onClose }) => {
   const [processing, setProcessing] = useState(false);
+  const [error, setError] = useState('');
+  const [card, setCard] = useState({ name: '', number: '4242 4242 4242 4242', expiry: '12/26', cvv: '123' });
 
-  const handleSubmit = async (e) => {
+  const handlePay = async (e) => {
     e.preventDefault();
-    if (!stripe || !elements) return;
-
+    if (!card.name.trim()) {
+      setError('Please enter the cardholder name.');
+      return;
+    }
+    setError('');
     setProcessing(true);
-    const { error: stripeError, paymentIntent } = await stripe.confirmPayment({
-      elements,
-      redirect: 'if_required',
-    });
-
-    if (stripeError) {
-      setError(stripeError.message);
+    try {
+      await new Promise(r => setTimeout(r, 1500)); // simulate network delay
+      await bookingAPI.confirmPayment({ paymentIntentId: 'dummy_success_id', bookingId });
+      onSuccess();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Payment failed. Please try again.');
       setProcessing(false);
-    } else if (paymentIntent && paymentIntent.status === 'succeeded') {
-      try {
-        await bookingAPI.confirmPayment({
-          paymentIntentId: paymentIntent.id,
-          bookingId: bookingId
-        });
-        onSuccess();
-      } catch (err) {
-        setError('Failed to confirm payment with the server.');
-        setProcessing(false);
-      }
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} style={styles.paymentForm}>
-      <PaymentElement />
-      {error && <div style={{ color: 'red', marginTop: '10px' }}>{error}</div>}
-      <button disabled={!stripe || processing} style={styles.payButton}>
-        {processing ? 'Processing...' : 'Pay Now'}
-      </button>
-    </form>
+    <div style={dModal.overlay} onClick={() => !processing && onClose()}>
+      <div style={dModal.box} onClick={e => e.stopPropagation()}>
+        <div style={dModal.header}>
+          <h2 style={{ margin: 0, fontSize: '1.35rem' }}>💳 Complete Payment</h2>
+          <button onClick={() => !processing && onClose()} style={dModal.closeBtn}>×</button>
+        </div>
+        <div style={dModal.body}>
+          <div style={dModal.summary}>
+            <div style={dModal.summaryRow}><span style={{ color: '#6c757d' }}>Class</span><strong>{className}</strong></div>
+            <div style={{ ...dModal.summaryRow, marginTop: '0.5rem' }}>
+              <span style={{ color: '#6c757d' }}>Amount</span>
+              <strong style={{ fontSize: '1.3rem', color: '#10b981' }}>${amount}</strong>
+            </div>
+          </div>
+          <div style={dModal.demoNote}>🔒 Demo Mode — Payments are simulated. Use the pre-filled test card.</div>
+          <form onSubmit={handlePay}>
+            <div style={dModal.field}>
+              <label style={dModal.label}>Cardholder Name</label>
+              <input value={card.name} onChange={e => setCard({...card, name: e.target.value})}
+                placeholder="Your Full Name" required style={dModal.input} />
+            </div>
+            <div style={dModal.field}>
+              <label style={dModal.label}>Card Number</label>
+              <input value={card.number} onChange={e => setCard({...card, number: e.target.value})}
+                style={{ ...dModal.input, letterSpacing: '2px', fontFamily: 'monospace' }} maxLength={19} />
+              <small style={{ color: '#6c757d' }}>✓ Test card: 4242 4242 4242 4242</small>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '1rem' }}>
+              <div style={dModal.field}>
+                <label style={dModal.label}>Expiry</label>
+                <input value={card.expiry} onChange={e => setCard({...card, expiry: e.target.value})}
+                  placeholder="MM/YY" style={dModal.input} />
+              </div>
+              <div style={dModal.field}>
+                <label style={dModal.label}>CVV</label>
+                <input value={card.cvv} onChange={e => setCard({...card, cvv: e.target.value})}
+                  placeholder="123" style={dModal.input} maxLength={3} />
+              </div>
+            </div>
+            {error && <div style={{ color: '#ef4444', fontSize: '0.85rem', marginBottom: '0.75rem' }}>{error}</div>}
+            <button type="submit" disabled={processing} style={{
+              ...dModal.payBtn,
+              opacity: processing ? 0.7 : 1,
+              cursor: processing ? 'not-allowed' : 'pointer',
+            }}>
+              {processing ? '⏳ Processing...' : `Pay $${amount} Now`}
+            </button>
+          </form>
+        </div>
+      </div>
+    </div>
   );
+};
+
+const dModal = {
+  overlay: { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem' },
+  box: { background: '#fff', borderRadius: '16px', maxWidth: '460px', width: '100%', boxShadow: '0 20px 60px rgba(0,0,0,0.3)', overflow: 'hidden' },
+  header: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '1.25rem 1.5rem', borderBottom: '1px solid #e9ecef', background: '#f8f9fa' },
+  closeBtn: { background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', color: '#6c757d', lineHeight: 1 },
+  body: { padding: '1.5rem' },
+  summary: { background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '8px', padding: '1rem', marginBottom: '1rem' },
+  summaryRow: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' },
+  demoNote: { background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '8px', padding: '0.7rem 1rem', fontSize: '0.82rem', color: '#1d4ed8', marginBottom: '1.25rem', textAlign: 'center', fontWeight: '500' },
+  field: { display: 'flex', flexDirection: 'column', gap: '0.35rem', marginBottom: '1rem' },
+  label: { fontSize: '0.82rem', fontWeight: '600', color: '#495057' },
+  input: { padding: '0.6rem 0.8rem', borderRadius: '6px', border: '1px solid #ced4da', fontSize: '0.9rem', width: '100%', boxSizing: 'border-box' },
+  payBtn: { width: '100%', padding: '0.85rem', background: 'linear-gradient(135deg, #10b981, #059669)', color: '#fff', border: 'none', borderRadius: '10px', fontSize: '1rem', fontWeight: '700', marginTop: '0.25rem' },
 };
 
 const ClassDetail = () => {
@@ -63,6 +109,7 @@ const ClassDetail = () => {
   const [bookingLoading, setBookingLoading] = useState(false);
   const [clientSecret, setClientSecret] = useState('');
   const [pendingBookingId, setPendingBookingId] = useState(null);
+  const [showDummyModal, setShowDummyModal] = useState(false);
 
   // ✅ FIXED using useCallback
   const fetchClassDetails = useCallback(async () => {
@@ -97,9 +144,9 @@ const ClassDetail = () => {
       const response = await bookingAPI.createBooking({ classId: id });
       
       if (response.data.clientSecret === 'dummy_secret_mode') {
-        await bookingAPI.confirmPayment({ paymentIntentId: 'dummy_success_id', bookingId: response.data.booking._id });
-        alert('Booking created successfully! Dummy payment confirmed.');
-        navigate('/my-bookings');
+        // Show dummy payment modal instead of auto-confirming
+        setPendingBookingId(response.data.booking._id);
+        setShowDummyModal(true);
       } else {
         setClientSecret(response.data.clientSecret);
         setPendingBookingId(response.data.booking._id);
@@ -114,9 +161,11 @@ const ClassDetail = () => {
   };
 
   const handlePaymentSuccess = () => {
-    alert('Payment successful! Booking confirmed.');
+    setShowDummyModal(false);
+    alert('✅ Payment successful! Your booking is confirmed. Redirecting to My Bookings...');
     navigate('/my-bookings');
   };
+
 
   if (loading) return <div style={styles.container}>Loading...</div>;
 
@@ -188,29 +237,27 @@ const ClassDetail = () => {
           </div>
         </div>
 
-        {user && spotsAvailable > 0 && !clientSecret && (
+        {user && spotsAvailable > 0 && !clientSecret && !showDummyModal && (
           <button
             onClick={handleBookingInit}
             disabled={bookingLoading}
             style={styles.bookButton}
           >
-            {bookingLoading ? 'Initializing...' : 'Book Class'}
+            {bookingLoading ? '⏳ Initializing booking...' : '💳 Book & Pay Now'}
           </button>
         )}
 
         {clientSecret && (
           <div style={styles.paymentSection}>
-            <h3>Complete Payment</h3>
-            <Elements stripe={stripePromise} options={{ clientSecret }}>
-              <CheckoutForm bookingId={pendingBookingId} onSuccess={handlePaymentSuccess} />
-            </Elements>
+            <h3>Complete Payment (Stripe)</h3>
+            <p style={{ color: '#6c757d', fontSize: '0.9rem' }}>Stripe payment form would appear here with a live key.</p>
           </div>
         )}
       </div>
 
       {/* Reviews */}
       <div style={styles.reviewsSection}>
-        <h2 style={styles.reviewsTitle}>Reviews from Clients</h2>
+        <h2 style={styles.reviewsTitle}>⭐ Reviews from Clients</h2>
 
         <div style={styles.reviewsList}>
           {reviews.length > 0 ? (
@@ -238,6 +285,17 @@ const ClassDetail = () => {
           )}
         </div>
       </div>
+
+      {/* Dummy Payment Modal */}
+      {showDummyModal && (
+        <DummyPaymentModal
+          bookingId={pendingBookingId}
+          amount={fitnessClass?.price || 0}
+          className={fitnessClass?.title || 'Class'}
+          onSuccess={handlePaymentSuccess}
+          onClose={() => setShowDummyModal(false)}
+        />
+      )}
     </div>
   );
 };

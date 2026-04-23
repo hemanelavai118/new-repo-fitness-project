@@ -17,10 +17,16 @@ const TrainerDetail = () => {
     try {
       setLoading(true);
       const trainerResponse = await trainerAPI.getTrainerById(id);
-      setTrainer(trainerResponse.data);
+      const trainerData = trainerResponse.data;
+      setTrainer(trainerData);
 
-      const reviewsResponse = await reviewAPI.getTrainerReviews(id);
-      setReviews(reviewsResponse.data);
+      // Reviews are stored with trainer = user._id (not the TrainerProfile _id)
+      // so we must use trainerData.user._id for the reviews lookup
+      const userId = trainerData?.user?._id;
+      if (userId) {
+        const reviewsResponse = await reviewAPI.getTrainerReviews(userId);
+        setReviews(reviewsResponse.data);
+      }
     } catch (err) {
       setError(err.response?.data?.message || 'Failed to fetch trainer details');
     } finally {
